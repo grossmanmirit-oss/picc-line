@@ -1,0 +1,1321 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>סימולטור אוסקי אינטראקטיבי - אבחון וניהול דליריום בגריאטריה</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome for medical icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Rubik:ital,wght@0,300..900;1,300..900&display=swap" rel="stylesheet">
+    <!-- Tone.js for audio feedback -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    
+    <style>
+        body {
+            font-family: 'Rubik', 'Inter', sans-serif;
+            background-color: #f8fafc;
+        }
+        .gradient-bg {
+            background: linear-gradient(135deg, #581c87 0%, #0f766e 100%);
+        }
+        .card-shadow {
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.03), 0 8px 10px -6px rgba(0, 0, 0, 0.03);
+        }
+        .pulse-soft {
+            animation: pulse-animation 2s infinite;
+        }
+        @keyframes pulse-animation {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.02); }
+            100% { transform: scale(1); }
+        }
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        /* Hotspot animation */
+        .hotspot-glow {
+            animation: glow-animation 1.5s infinite alternate;
+        }
+        @keyframes glow-animation {
+            0% { box-shadow: 0 0 6px #0d9488, inset 0 0 4px #0d9488; border-color: #0d9488; }
+            100% { box-shadow: 0 0 20px #0d9488, inset 0 0 8px #0d9488; border-color: #2dd4bf; }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col text-slate-800 selection:bg-purple-100">
+
+    <script>
+        // Simple Audio Engine using Tone.js to provide gamified sounds
+        let synth;
+        let isMuted = false;
+
+        function initAudio() {
+            if (!synth) {
+                synth = new Tone.Synth().toDestination();
+                synth.volume.value = -12; // Moderate volume
+            }
+        }
+
+        function playSound(type) {
+            if (isMuted) return;
+            initAudio();
+            try {
+                if (Tone.context.state !== 'running') {
+                    Tone.start();
+                }
+                if (type === 'correct') {
+                    synth.triggerAttackRelease("F5", "8n");
+                    setTimeout(() => synth.triggerAttackRelease("A5", "8n"), 120);
+                } else if (type === 'wrong') {
+                    synth.triggerAttackRelease("G3", "4n");
+                } else if (type === 'click') {
+                    synth.triggerAttackRelease("D4", "16n");
+                } else if (type === 'victory') {
+                    const notes = ["D4", "F#4", "A4", "D5"];
+                    notes.forEach((note, index) => {
+                        setTimeout(() => synth.triggerAttackRelease(note, "8n"), index * 150);
+                    });
+                }
+            } catch (e) {
+                console.log("Audio play deferred or failed", e);
+            }
+        }
+
+        function toggleMute() {
+            isMuted = !isMuted;
+            const icon = document.getElementById('mute-icon');
+            if (isMuted) {
+                icon.className = 'fas fa-volume-mute text-lg';
+            } else {
+                icon.className = 'fas fa-volume-up text-lg';
+            }
+        }
+    </script>
+
+    <!-- Custom Modal Overlay (Replacing alerts & confirms) -->
+    <div id="custom-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center hidden p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in duration-200 text-right">
+            <div class="flex items-center gap-3 mb-4 text-purple-700">
+                <div class="w-10 h-10 rounded-full bg-purple-50 flex items-center justify-center">
+                    <i id="modal-icon" class="fas fa-exclamation-circle text-xl"></i>
+                </div>
+                <h3 id="modal-title" class="text-lg font-bold text-slate-800">התראה</h3>
+            </div>
+            <p id="modal-message" class="text-sm text-slate-600 mb-6 leading-relaxed"></p>
+            <div class="flex justify-end gap-3" id="modal-actions">
+                <button id="modal-secondary-btn" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-4 py-2.5 rounded-xl text-xs transition-all hidden">ביטול</button>
+                <button id="modal-primary-btn" class="bg-purple-700 hover:bg-purple-800 text-white font-bold px-5 py-2.5 rounded-xl text-xs transition-all">אישור</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Header/Navigation Bar -->
+    <header class="gradient-bg text-white py-4 px-6 shadow-md sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-center gap-4">
+            
+            <!-- Logo Section with Mirit Brand Identity -->
+            <div class="flex items-center gap-4">
+                <!-- User's Uploaded Logo display -->
+                <div class="bg-white p-1 rounded-xl shadow-md flex items-center justify-center">
+                    <img src="logo.jpg.jpg" onerror="this.style.display='none'" class="h-14 w-auto object-contain" alt="Mirit Logo" />
+                    
+                    <!-- Dynamic high fidelity vector reproduction of the logo for standalone premium feel -->
+                    <svg viewBox="0 0 120 120" class="h-14 w-14" id="fallback-svg-logo">
+                        <!-- Open Book (base) -->
+                        <path d="M 10 95 Q 60 85, 60 105 Q 60 85, 110 95 L 110 70 Q 60 60, 60 80 Q 60 60, 10 70 Z" fill="none" stroke="#0d9488" stroke-width="2"/>
+                        <path d="M 15 90 Q 60 80, 60 100 Q 60 80, 105 90" fill="none" stroke="#2dd4bf" stroke-width="1"/>
+                        <!-- Hand left cradling -->
+                        <path d="M 60 82 C 45 75, 30 60, 35 45 C 38 35, 52 32, 60 48" fill="none" stroke="#7c3aed" stroke-width="3" stroke-linecap="round"/>
+                        <!-- Hand right holding -->
+                        <path d="M 60 82 C 75 75, 90 60, 85 45 C 82 35, 68 32, 60 48" fill="none" stroke="#0d9488" stroke-width="3" stroke-linecap="round"/>
+                        <!-- Inner ear canal curl -->
+                        <path d="M 45 42 C 43 35, 55 30, 58 38 C 59 42, 53 45, 50 48" fill="none" stroke="#7c3aed" stroke-width="2"/>
+                        <!-- Text -->
+                        <text x="60" y="116" font-family="'Rubik', sans-serif" font-size="10" font-weight="bold" fill="#7c3aed" text-anchor="middle">Mirit</text>
+                    </svg>
+                </div>
+                
+                <div class="border-r border-white/20 pr-4">
+                    <h1 class="text-lg md:text-xl font-bold tracking-tight">סימולטור אוסקי (OSCE) - דליריום בגריאטריה</h1>
+                    <p class="text-xs text-teal-100 font-medium">חיוניות. הקשבה. תמיכה. | פיתוח סימולציות הערכה מבוססות ראיות</p>
+                </div>
+            </div>
+            
+            <div class="flex flex-wrap items-center gap-3 md:gap-5">
+                <!-- Sound Toggle -->
+                <button onclick="toggleMute()" class="bg-white/10 hover:bg-white/20 p-2.5 rounded-xl transition-all" title="השתק/הפעל קול">
+                    <i id="mute-icon" class="fas fa-volume-up text-lg"></i>
+                </button>
+
+                <!-- Timer -->
+                <div class="bg-black/30 px-3.5 py-1.5 rounded-lg flex items-center gap-2 font-mono text-sm border border-white/10">
+                    <i class="far fa-clock text-teal-300"></i>
+                    <span>זמן שנותר:</span>
+                    <span id="timer-display" class="font-bold text-teal-300">15:00</span>
+                </div>
+
+                <!-- Scores -->
+                <div class="flex items-center gap-2">
+                    <span class="text-sm text-teal-100">ניקוד:</span>
+                    <span id="score-display" class="bg-teal-400/20 text-teal-300 px-3 py-1 rounded-lg font-bold border border-teal-500/30">0</span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Game Frame -->
+    <main class="flex-grow max-w-7xl w-full mx-auto p-4 md:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+        <!-- Left Panel: Live Dashboard & Patient Status (Cols 4) -->
+        <section class="lg:col-span-4 flex flex-col gap-6">
+            
+            <!-- Patient Profile Card -->
+            <div class="bg-white rounded-2xl p-5 card-shadow border border-slate-100">
+                <h3 class="text-lg font-bold text-slate-800 border-b border-slate-100 pb-3 mb-4 flex items-center gap-2">
+                    <i class="fas fa-user-injured text-purple-700"></i>
+                    פרופיל מטופלת
+                </h3>
+                <div class="flex items-center gap-4 mb-4">
+                    <div class="w-14 h-14 bg-purple-50 rounded-full flex items-center justify-center border-2 border-purple-200">
+                        <span class="text-xl font-extrabold text-purple-700">מל</span>
+                    </div>
+                    <div>
+                        <h4 class="font-bold text-slate-800 text-lg">מרים לוי</h4>
+                        <p class="text-sm text-slate-500">בת 82, אלמנה, מתגוררת עם מטפלת</p>
+                    </div>
+                </div>
+                <div class="space-y-2.5 text-sm text-slate-600">
+                    <div class="flex justify-between py-1 border-b border-slate-50">
+                        <span class="font-medium text-slate-500">סיבת אשפוז:</span>
+                        <span class="text-slate-800 text-left font-medium">שינוי תפקודי ואפטיות חריפה</span>
+                    </div>
+                    <div class="flex justify-between py-1 border-b border-slate-50">
+                        <span class="font-medium text-slate-500">רקע נוירולוגי:</span>
+                        <span class="text-purple-600 font-semibold text-left">דמנציה מסוג אלצהיימר (שלב קל)</span>
+                    </div>
+                    <div class="flex justify-between py-1 border-b border-slate-50">
+                        <span class="font-medium text-slate-500">חשד קליני ראשוני:</span>
+                        <span class="text-amber-600 font-semibold text-left">דליריום היפואקטיבי (Hypoactive)</span>
+                    </div>
+                    <div class="flex justify-between py-1">
+                        <span class="font-medium text-slate-500">מצב נוכחי:</span>
+                        <span id="mental-state" class="text-amber-700 font-medium text-left">ישנונית, מגיבה בלחישה בלבד</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Game Live Parameters (Trust & Safety Meters) -->
+            <div class="bg-white rounded-2xl p-5 card-shadow border border-slate-100">
+                <h3 class="text-lg font-bold text-slate-800 border-b border-slate-100 pb-3 mb-4 flex items-center gap-2">
+                    <i class="fas fa-chart-line text-purple-700"></i>
+                    מדדי הערכת ביצוע
+                </h3>
+                
+                <div class="space-y-5">
+                    <!-- Safety & Clinical Quality Meter -->
+                    <div>
+                        <div class="flex justify-between text-sm mb-1.5 font-semibold">
+                            <span class="flex items-center gap-1.5 text-teal-700">
+                                <i class="fas fa-shield-virus"></i> בטיחות ואיכות קלינית
+                            </span>
+                            <span id="safety-percent">100%</span>
+                        </div>
+                        <div class="w-full bg-slate-100 h-3 rounded-full overflow-hidden">
+                            <div id="safety-bar" class="bg-teal-500 h-full rounded-full transition-all duration-500" style="width: 100%"></div>
+                        </div>
+                        <p class="text-xs text-slate-400 mt-1 font-light">מניעת סיכונים גריאטריים, זיהוי גורמים מזרזים והנחיות Beers</p>
+                    </div>
+
+                    <!-- Empathy & Trust Meter -->
+                    <div>
+                        <div class="flex justify-between text-sm mb-1.5 font-semibold">
+                            <span class="flex items-center gap-1.5 text-purple-700">
+                                <i class="fas fa-hands-helping animate-pulse"></i> קשר טיפולי ואמפתיה
+                            </span>
+                            <span id="trust-percent">50%</span>
+                        </div>
+                        <div class="w-full bg-slate-100 h-3 rounded-full overflow-hidden">
+                            <div id="trust-bar" class="bg-purple-500 h-full rounded-full transition-all duration-500" style="width: 50%"></div>
+                        </div>
+                        <p class="text-xs text-slate-400 mt-1 font-light">גישה מכבדת, הרגעה, שימור חושי והכוונה למציאות</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Vitals card (revealed only upon action) -->
+            <div id="vitals-card" class="bg-slate-900 text-white rounded-2xl p-5 card-shadow border border-slate-800 hidden">
+                <h3 class="text-base font-bold text-teal-400 border-b border-slate-800 pb-3 mb-4 flex items-center gap-2">
+                    <i class="fas fa-heartbeat animate-pulse text-rose-500"></i>
+                    כרטיס מדדים חיוניים (מרים לוי)
+                </h3>
+                <div class="grid grid-cols-2 gap-4 text-center">
+                    <div class="bg-slate-800 p-2.5 rounded-xl border border-slate-700">
+                        <span class="block text-xs text-slate-400 font-medium mb-1">לחץ דם</span>
+                        <span class="text-sm font-bold text-emerald-400" id="vitals-bp">115/70 mmHg</span>
+                    </div>
+                    <div class="bg-slate-800 p-2.5 rounded-xl border border-slate-700">
+                        <span class="block text-xs text-slate-400 font-medium mb-1">חום גוף</span>
+                        <span class="text-sm font-bold text-amber-400" id="vitals-temp">37.9 °C (סוב-פברילי)</span>
+                    </div>
+                    <div class="bg-slate-800 p-2.5 rounded-xl border border-slate-700">
+                        <span class="block text-xs text-slate-400 font-medium mb-1">דופק</span>
+                        <span class="text-sm font-bold text-teal-400" id="vitals-hr">92 BPM (טכיקרדיה קלה)</span>
+                    </div>
+                    <div class="bg-slate-800 p-2.5 rounded-xl border border-slate-700">
+                        <span class="block text-xs text-slate-400 font-medium mb-1">סטורציה</span>
+                        <span class="text-sm font-bold text-sky-400" id="vitals-sat">95% באוויר חדר</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Right Panel: Simulation Space (Cols 8) -->
+        <section class="lg:col-span-8 flex flex-col gap-6">
+            
+            <!-- Game Introduction / Welcome Screen -->
+            <div id="welcome-screen" class="bg-white rounded-2xl p-6 md:p-8 card-shadow border border-slate-100 flex flex-col items-center justify-center text-center">
+                <!-- Branding Container -->
+                <div class="mb-6 flex flex-col items-center">
+                    <svg viewBox="0 0 120 120" class="h-24 w-24 mb-2">
+                        <!-- Open Book (base) -->
+                        <path d="M 10 95 Q 60 85, 60 105 Q 60 85, 110 95 L 110 70 Q 60 60, 60 80 Q 60 60, 10 70 Z" fill="none" stroke="#0d9488" stroke-width="2.5"/>
+                        <path d="M 15 90 Q 60 80, 60 100 Q 60 80, 105 90" fill="none" stroke="#2dd4bf" stroke-width="1.5"/>
+                        <!-- Hand left cradling -->
+                        <path d="M 60 82 C 45 75, 30 60, 35 45 C 38 35, 52 32, 60 48" fill="none" stroke="#7c3aed" stroke-width="3.5" stroke-linecap="round"/>
+                        <!-- Hand right holding -->
+                        <path d="M 60 82 C 75 75, 90 60, 85 45 C 82 35, 68 32, 60 48" fill="none" stroke="#0d9488" stroke-width="3.5" stroke-linecap="round"/>
+                        <!-- Inner ear canal curl -->
+                        <path d="M 45 42 C 43 35, 55 30, 58 38 C 59 42, 53 45, 50 48" fill="none" stroke="#7c3aed" stroke-width="2.5"/>
+                    </svg>
+                    <span class="text-sm font-bold text-purple-700 uppercase tracking-widest block">חיוניות. הקשבה. תמיכה.</span>
+                </div>
+                
+                <h2 class="text-2xl font-bold text-slate-800 mb-3">ברוכים הבאים לסימולטור דליריום אינטראקטיבי!</h2>
+                <p class="text-slate-600 max-w-xl mb-6 text-sm leading-relaxed">
+                    בסימולציה זו תתנסה/י בניהול קליני של מטופלת גריאטרית שברירית בשם **מרים לוי**, המציגה ירידה חדה במצב ההכרה והתפקוד. 
+                    תפקידך כאח/ות מומחה/ית הוא לזהות את הדליריום, לאתר את הגורם המזרז, לבצע התערבויות סביבתיות ולתקשר נכון עם המטופלת ומשפחתה.
+                </p>
+                
+                <div class="bg-slate-50 p-5 rounded-2xl text-right max-w-xl w-full mb-6 text-sm text-slate-600 border border-slate-100 space-y-2">
+                    <h4 class="font-bold text-slate-700 mb-2.5 flex items-center gap-1.5">
+                        <i class="fas fa-info-circle text-purple-700"></i> יעדי הסימולציה:
+                    </h4>
+                    <p>✓ **אומדן קליני ממוקד:** ביצוע אומדן CAM (Confusion Assessment Method) מבוסס ראיות.</p>
+                    <p>✓ **איתור טריגרים:** זיהוי פוליפרמציה מזיקה (קריטריוני Beers) וזיהוי חשד ל-UTI אטיפי.</p>
+                    <p>✓ **התערבויות לא-תרופתיות (HELP):** התאמת סביבת החדר לשיקום קוגניטיבי ומניעת נפילות ללא קשירות.</p>
+                    <p>✓ **תחקיר קליני מסכם (Debriefing):** מענה על שאלות ידע מעמיקות בסיום התרחיש.</p>
+                </div>
+                
+                <button onclick="startGame()" class="bg-purple-700 hover:bg-purple-800 text-white font-bold px-8 py-3.5 rounded-xl text-lg shadow-lg shadow-purple-600/20 transition-all transform hover:scale-105">
+                    התחל סימולציה <i class="fas fa-play mr-1"></i>
+                </button>
+            </div>
+
+            <!-- Main Simulation Screen (Hidden initially) -->
+            <div id="simulation-board" class="bg-white rounded-2xl card-shadow border border-slate-100 overflow-hidden hidden flex-grow flex flex-col">
+                
+                <!-- Step Progress Header -->
+                <div class="bg-slate-50 border-b border-slate-100 px-6 py-3 flex flex-wrap justify-between items-center gap-3">
+                    <span class="text-sm font-semibold text-slate-500 uppercase tracking-wider">שלב קליני:</span>
+                    <div class="flex items-center gap-2">
+                        <span id="step-badge-1" class="px-3 py-1 rounded-full text-xs font-bold bg-purple-700 text-white">1. תקשורת ואומדן CAM</span>
+                        <i class="fas fa-chevron-left text-xs text-slate-300"></i>
+                        <span id="step-badge-2" class="px-3 py-1 rounded-full text-xs font-bold bg-slate-200 text-slate-500">2. ניהול סביבתי וקליני</span>
+                        <i class="fas fa-chevron-left text-xs text-slate-300"></i>
+                        <span id="step-badge-3" class="px-3 py-1 rounded-full text-xs font-bold bg-slate-200 text-slate-500">3. הדרכת משפחה</span>
+                        <i class="fas fa-chevron-left text-xs text-slate-300"></i>
+                        <span id="step-badge-4" class="px-3 py-1 rounded-full text-xs font-bold bg-slate-200 text-slate-500">4. תחקיר</span>
+                    </div>
+                </div>
+
+                <!-- Main Grid: Visualization Area & Interactive Dialog Area -->
+                <div class="grid grid-cols-1 md:grid-cols-12 flex-grow min-h-[480px]">
+                    
+                    <!-- Left Interaction Frame: Patient room visualization & Interactive Hotspots -->
+                    <div class="md:col-span-5 bg-slate-100 p-4 flex flex-col justify-between items-center border-l border-slate-200">
+                        
+                        <div class="w-full text-center mb-2">
+                            <h4 id="action-title" class="font-bold text-slate-700 text-sm">סימולטור חדר המטופלת (מרים)</h4>
+                            <p class="text-[10px] text-slate-500">לחץ על העצמים המודגשים בחדר כדי לנהל את הטיפול סביבתית וקלינית</p>
+                        </div>
+
+                        <!-- Patient Room Vector SVG Graphics with Interactive Hotspots -->
+                        <div class="relative w-full max-w-[280px] h-[300px] bg-slate-800 rounded-xl overflow-hidden shadow-inner border-2 border-slate-300">
+                            <!-- Background Room drawing -->
+                            <svg viewBox="0 0 300 300" class="w-full h-full">
+                                <!-- Wall background -->
+                                <rect width="300" height="300" fill="#e2e8f0"/>
+                                <!-- Window outline -->
+                                <rect x="20" y="30" width="70" height="90" fill="#93c5fd" stroke="#475569" stroke-width="3" id="svg-window"/>
+                                <line x1="55" y1="30" x2="55" y2="120" stroke="#475569" stroke-width="2"/>
+                                <line x1="20" y1="75" x2="90" y2="75" stroke="#475569" stroke-width="2"/>
+                                <rect x="15" y="25" width="80" height="10" fill="#64748b" id="svg-blinds"/> <!-- Blinds -->
+
+                                <!-- Clock on wall -->
+                                <circle cx="150" cy="50" r="16" fill="#fff" stroke="#475569" stroke-width="2"/>
+                                <line x1="150" y1="50" x2="150" y2="40" stroke="#334155" stroke-width="2"/>
+                                <line x1="150" y1="50" x2="158" y2="50" stroke="#334155" stroke-width="2"/>
+
+                                <!-- Calendar on wall -->
+                                <rect x="220" y="35" width="35" height="40" fill="#fff" stroke="#ef4444" stroke-width="2" rx="2"/>
+                                <rect x="220" y="35" width="35" height="10" fill="#ef4444"/>
+                                <line x1="228" y1="55" x2="247" y2="55" stroke="#cbd5e1" stroke-width="2"/>
+                                <line x1="228" y1="65" x2="242" y2="65" stroke="#cbd5e1" stroke-width="2"/>
+
+                                <!-- Hospital Bed -->
+                                <rect x="50" y="180" width="210" height="90" fill="#cbd5e1" rx="4"/>
+                                <!-- Mattress and sheets -->
+                                <rect x="55" y="175" width="200" height="70" fill="#ffffff" rx="4"/>
+                                <path d="M 55 175 L 120 175 L 120 245 L 55 245 Z" fill="#93c5fd"/> <!-- Blue folded sheet -->
+                                <!-- Bed Rails -->
+                                <line x1="70" y1="170" x2="180" y2="170" stroke="#64748b" stroke-width="4" id="svg-rail-back"/>
+                                <line x1="110" y1="170" x2="110" y2="200" stroke="#64748b" stroke-width="2"/>
+                                <line x1="140" y1="170" x2="140" y2="200" stroke="#64748b" stroke-width="2"/>
+
+                                <!-- Miriam lying in bed -->
+                                <circle cx="85" cy="200" r="14" fill="#fbcfe8"/> <!-- Head -->
+                                <path d="M 99 200 C 115 195, 170 195, 180 230" fill="none" stroke="#fbcfe8" stroke-width="12" stroke-linecap="round"/> <!-- Body under sheets -->
+                                <rect x="70" y="195" width="30" height="10" fill="#ffffff" rx="2" opacity="0.9" id="svg-glasses" class="cursor-pointer"/> <!-- Glasses lying nearby -->
+
+                                <!-- Bedside Table -->
+                                <rect x="10" y="210" width="40" height="60" fill="#94a3b8" rx="2"/>
+                                <!-- Water Pitcher/Cup on Table -->
+                                <path d="M 20 200 L 30 200 L 28 190 L 22 190 Z" fill="#38bdf8" id="svg-water" class="cursor-pointer"/>
+                                <!-- Med Card on table -->
+                                <rect x="30" y="205" width="12" height="8" fill="#f87171" id="svg-meds" class="cursor-pointer" rx="1"/>
+                            </svg>
+
+                            <!-- Interactive Hotspots Overlay HTML divs (Absolutely Positioned) -->
+                            <!-- Blinds/Window -->
+                            <div onclick="clickHotspot('window')" id="hotspot-window" class="absolute top-[10%] left-[8%] w-[65px] h-[95px] cursor-pointer rounded border-2 border-transparent transition-all hidden"></div>
+                            <!-- Clock/Calendar -->
+                            <div onclick="clickHotspot('orientation')" id="hotspot-orientation" class="absolute top-[10%] left-[45%] w-[110px] h-[45px] cursor-pointer rounded border-2 border-transparent transition-all hidden"></div>
+                            <!-- Sensory (Glasses/Hearing Aid) -->
+                            <div onclick="clickHotspot('sensory')" id="hotspot-sensory" class="absolute top-[60%] left-[24%] w-[35px] h-[25px] cursor-pointer rounded border-2 border-transparent transition-all hidden"></div>
+                            <!-- Med Card -->
+                            <div onclick="clickHotspot('meds')" id="hotspot-meds" class="absolute top-[65%] left-[8%] w-[25px] h-[20px] cursor-pointer rounded border-2 border-transparent transition-all hidden"></div>
+                            <!-- Water Cup -->
+                            <div onclick="clickHotspot('water')" id="hotspot-water" class="absolute top-[58%] left-[5%] w-[25px] h-[20px] cursor-pointer rounded border-2 border-transparent transition-all hidden"></div>
+                            <!-- Safety Rails -->
+                            <div onclick="clickHotspot('safety')" id="hotspot-safety" class="absolute top-[52%] left-[25%] w-[120px] h-[35px] cursor-pointer rounded border-2 border-transparent transition-all hidden"></div>
+                        </div>
+
+                        <!-- Feedback Box in Visualization area -->
+                        <div id="vis-feedback" class="w-full bg-purple-50 text-purple-900 border border-purple-100 p-3 rounded-xl text-center text-xs font-semibold">
+                            מרים שוכבת בשקט, ישנונית מאוד. בתה המלווה מביטה בך בחשש וממתינה שתפנה אליהן.
+                        </div>
+
+                    </div>
+
+                    <!-- Right Conversation/Options Console -->
+                    <div class="md:col-span-7 p-6 flex flex-col justify-between">
+                        
+                        <!-- Dialogue / Log box -->
+                        <div class="flex-grow flex flex-col justify-end min-h-[220px]">
+                            <!-- Dialog Stream -->
+                            <div id="dialogue-stream" class="space-y-4 mb-4 overflow-y-auto max-h-[280px] pr-2">
+                                <!-- Initial dialogue -->
+                                <div class="flex items-start gap-3 flex-row-reverse text-left">
+                                    <div class="bg-purple-700 text-white text-xs font-bold rounded-lg px-2 py-1 select-none">אח/ות</div>
+                                    <div class="bg-purple-50 text-slate-800 text-sm rounded-2xl rounded-tr-none px-4 py-2.5 shadow-sm max-w-[85%]">
+                                        שלום אנה, הגעתי לבדוק את מרים. אני האח/ות האחראי/ת עליה היום.
+                                    </div>
+                                </div>
+                                <div class="flex items-start gap-3 text-right">
+                                    <div class="bg-slate-700 text-white text-xs font-bold rounded-lg px-2 py-1 select-none">הבת (אנה)</div>
+                                    <div class="bg-slate-100 text-slate-800 text-sm rounded-2xl rounded-tl-none px-4 py-2.5 shadow-sm max-w-[85%]">
+                                        שלום אחות... אמא שלי פשוט שוכבת ככה מאתמול בערב ולא מגיבה אלינו. היא תמיד קצת מבולבלת בגלל האלצהיימר, אבל כזה דבר עוד לא ראינו. היא כמו סמרטוט.
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Option Buttons Container -->
+                        <div id="action-console" class="border-t border-slate-100 pt-4 space-y-2">
+                            <!-- Dynamic Buttons Rendered by JS -->
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+            <!-- Quiz Screen for Debriefing Panel (Revealed in Stage 4) -->
+            <div id="quiz-board" class="bg-white rounded-2xl p-6 md:p-8 card-shadow border border-slate-100 hidden">
+                <div class="flex items-center gap-2 mb-4 text-slate-500">
+                    <span class="bg-slate-100 text-slate-600 px-3 py-1 rounded-full font-bold text-xs">חלק 4: תחקיר</span>
+                    <i class="fas fa-chevron-left text-xs"></i>
+                    <span class="text-sm font-semibold">שאלות הערכה והעמקה</span>
+                </div>
+                
+                <h2 class="text-xl font-bold text-slate-800 mb-2">תחקיר (Debriefing) קליני מבוסס ראיות</h2>
+                <p class="text-slate-500 text-sm mb-6">ענה/י על שאלות הידע הבאות כדי לסיים את הבחינה בהצלחה. השאלות בודקות פתופיזיולוגיה וניהול סיכונים מתקדם.</p>
+
+                <div id="quiz-question-container" class="space-y-6">
+                    <!-- Current Quiz Question and choices rendered here by JS -->
+                </div>
+            </div>
+
+            <!-- GameOver Screen -->
+            <div id="gameover-screen" class="bg-white rounded-2xl p-6 md:p-8 card-shadow border border-slate-100 text-center hidden">
+                <!-- Branding Header inside Gameover -->
+                <div class="mb-6 flex flex-col items-center">
+                    <svg viewBox="0 0 120 120" class="h-20 w-24 mb-2">
+                        <!-- Open Book (base) -->
+                        <path d="M 10 95 Q 60 85, 60 105 Q 60 85, 110 95 L 110 70 Q 60 60, 60 80 Q 60 60, 10 70 Z" fill="none" stroke="#0d9488" stroke-width="2.5"/>
+                        <path d="M 15 90 Q 60 80, 60 100 Q 60 80, 105 90" fill="none" stroke="#2dd4bf" stroke-width="1.5"/>
+                        <!-- Hand left cradling -->
+                        <path d="M 60 82 C 45 75, 30 60, 35 45 C 38 35, 52 32, 60 48" fill="none" stroke="#7c3aed" stroke-width="3.5" stroke-linecap="round"/>
+                        <!-- Hand right holding -->
+                        <path d="M 60 82 C 75 75, 90 60, 85 45 C 82 35, 68 32, 60 48" fill="none" stroke="#0d9488" stroke-width="3.5" stroke-linecap="round"/>
+                        <!-- Inner ear canal curl -->
+                        <path d="M 45 42 C 43 35, 55 30, 58 38 C 59 42, 53 45, 50 48" fill="none" stroke="#7c3aed" stroke-width="2.5"/>
+                    </svg>
+                    <span class="text-xs font-bold text-purple-700 uppercase tracking-widest block">חיוניות. הקשבה. תמיכה.</span>
+                </div>
+
+                <div class="w-16 h-16 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-4 border-2 border-emerald-100">
+                    <i class="fas fa-trophy text-3xl"></i>
+                </div>
+                <h2 class="text-2xl font-bold text-slate-800 mb-2">הסימולציה הושלמה בהצלחה!</h2>
+                <p class="text-slate-500 max-w-md mx-auto mb-6 text-sm">סיימת את כלל שלבי התחנה כולל אומדן ה-CAM, זיהוי פוליפרמציה, ניהול החדר לפי פרוטוקול HELP ומענה על שאלות התחקיר הגריאטריות.</p>
+                
+                <!-- Performance Overview -->
+                <div class="bg-slate-50 max-w-lg mx-auto p-5 rounded-2xl border border-slate-100 mb-6 space-y-4 text-right">
+                    <div class="grid grid-cols-3 gap-2 text-center">
+                        <div class="bg-white p-3 rounded-xl shadow-sm border border-slate-100">
+                            <span class="block text-[10px] text-slate-400 font-medium mb-1">ניקוד סופי</span>
+                            <span id="final-score" class="text-lg font-bold text-purple-700">100</span>
+                        </div>
+                        <div class="bg-white p-3 rounded-xl shadow-sm border border-slate-100">
+                            <span class="block text-[10px] text-slate-400 font-medium mb-1">מדד בטיחות</span>
+                            <span id="final-safety" class="text-lg font-bold text-teal-600">100%</span>
+                        </div>
+                        <div class="bg-white p-3 rounded-xl shadow-sm border border-slate-100">
+                            <span class="block text-[10px] text-slate-400 font-medium mb-1">קשר ואמפתיה</span>
+                            <span id="final-trust" class="text-lg font-bold text-pink-600">100%</span>
+                        </div>
+                    </div>
+
+                    <div class="border-t border-slate-200/60 pt-4">
+                        <h4 class="font-bold text-slate-700 text-sm mb-1.5 flex items-center gap-1">
+                            <i class="fas fa-user-check text-purple-700"></i> הערכת הבוחן המסכמת:
+                        </h4>
+                        <p id="eval-feedback" class="text-xs text-slate-600 leading-relaxed">
+                            טוען הערכה...
+                        </p>
+                    </div>
+                </div>
+
+                <button onclick="location.reload()" class="bg-purple-700 hover:bg-purple-800 text-white font-bold px-6 py-3 rounded-xl shadow-md transition-all text-sm">
+                    נסה שוב <i class="fas fa-redo-alt ml-1"></i>
+                </button>
+            </div>
+
+        </section>
+
+    </main>
+
+    <!-- Footer Area with Brand Vision -->
+    <footer class="bg-slate-900 text-slate-400 py-6 text-center border-t border-slate-800 text-xs font-medium">
+        <div class="max-w-7xl mx-auto px-6 flex flex-col md:flex-row justify-between items-center gap-4">
+            <div class="flex items-center gap-2">
+                <svg viewBox="0 0 120 120" class="h-8 w-8 opacity-70">
+                    <path d="M 10 95 Q 60 85, 60 105 Q 60 85, 110 95 L 110 70 Q 60 60, 60 80 Q 60 60, 10 70 Z" fill="none" stroke="#2dd4bf" stroke-width="2.5"/>
+                    <path d="M 60 82 C 45 75, 30 60, 35 45 C 38 35, 52 32, 60 48" fill="none" stroke="#7c3aed" stroke-width="3.5" stroke-linecap="round"/>
+                    <path d="M 60 82 C 75 75, 90 60, 85 45 C 82 35, 68 32, 60 48" fill="none" stroke="#0d9488" stroke-width="3.5" stroke-linecap="round"/>
+                </svg>
+                <span class="text-slate-500">מירית קרייצר - חיוניות. הקשבה. תמיכה.</span>
+            </div>
+            <p class="text-slate-500">© 2026 קורס על-בסיסי בגריאטריה | פיתוח סימולציות הערכה קליניות מתקדמות</p>
+        </div>
+    </footer>
+
+    <script>
+        // Game State Variables
+        let currentStage = 1; 
+        let score = 0;
+        let safety = 100;
+        let trust = 50;
+        let timeRemaining = 15 * 60; // 15 mins in seconds
+        let gameTimerInterval = null;
+        
+        // Practical Delirium Steps and Hotspot Trackers
+        let activeHotspots = {
+            window: false,
+            orientation: false,
+            sensory: false,
+            meds: false,
+            water: false,
+            safety: false
+        };
+
+        let currentDialogueIndex = 0;
+
+        // Custom Modal UI Handler (replaces standard browser alerts and confirms)
+        function showCustomModal(title, message, iconClass, onConfirm, showCancel = false, onCancel = null) {
+            document.getElementById('modal-title').innerText = title;
+            document.getElementById('modal-message').innerText = message;
+            document.getElementById('modal-icon').className = `fas ${iconClass} text-xl`;
+            
+            const primaryBtn = document.getElementById('modal-primary-btn');
+            const secondaryBtn = document.getElementById('modal-secondary-btn');
+            
+            primaryBtn.onclick = () => {
+                document.getElementById('custom-modal').classList.add('hidden');
+                if (onConfirm) onConfirm();
+            };
+            
+            if (showCancel) {
+                secondaryBtn.classList.remove('hidden');
+                secondaryBtn.onclick = () => {
+                    document.getElementById('custom-modal').classList.add('hidden');
+                    if (onCancel) onCancel();
+                };
+            } else {
+                secondaryBtn.classList.add('hidden');
+            }
+            
+            document.getElementById('custom-modal').classList.remove('hidden');
+        }
+
+        // Dialogue Nodes for Stage 1: Identification & Cognitive CAM Assessment
+        const stage1Dialogues = [
+            {
+                prompt: "אנה (הבת) מודאגת מאוד מכיון שאמה אינה מגיבה. כיצד תתחיל/י את האומדן מולה ומול מרים?",
+                options: [
+                    {
+                        text: "שלום אנה. אמא פשוט ישנה בשקט כרגע, וזה דווקא טוב שהיא נוחה ולא משתוללת. בואי נחכה שהיא תתעורר לבד.",
+                        next: 1, scoreDelta: 0, trustDelta: -15, safetyDelta: -20,
+                        feedback: "טעות חמורה! הנחת עבודה שדליריום היפואקטיבי הוא 'שינה שקטה ונוחה' מעכבת אבחון של מצב חירום רפואי ומסכנת חיים."
+                    },
+                    {
+                        text: "שלום אנה, אני האח/ות המטפל/ת במרים היום. אני מבין/ה שאת מאוד מודאגת. שינוי חד ברמת ההערנות של אמא הוא מצב שדורש מאיתנו אומדן מיידי. אגש קודם כל לבצע פנייה ישירה למרים וליצור איתה קשר עין.",
+                        next: 1, scoreDelta: 15, trustDelta: 20, safetyDelta: 10,
+                        feedback: "מצוין! הכרה בחרדת המשפחה, התייחסות לשינוי החד כמצב הדורש אומדן מיידי ויצירת קשר עין מותאם קשישים."
+                    },
+                    {
+                        text: "אני צריך לקחת לה דם ושתן מיד. תעירי אותה בבקשה.",
+                        next: 1, scoreDelta: 5, trustDelta: -10, safetyDelta: -5,
+                        feedback: "גישה בוטה ובלתי טיפולית. פוגעת משמעותית באמון ובקשר הטיפולי."
+                    }
+                ]
+            },
+            {
+                prompt: "את/ה ניגש/ת לצד המיטה של מרים. כיצד תנסה/י ליצור איתה תקשורת ואומדן קוגניטיבי ראשוני?",
+                options: [
+                    {
+                        text: "אטפח עליה קלות בכתף, אקרא לה בקול ברור ורם בגובה העיניים: 'מרים, שלום, קוראים לי... אני האח/ות שלך. האם את שומעת אותי?'",
+                        next: 2, scoreDelta: 15, trustDelta: 15, safetyDelta: 5,
+                        feedback: "מעולה. קשר עין, טון דיבור ברור, בגובה העיניים ופנייה מכבדת בשמה הפרטי."
+                    },
+                    {
+                        text: "אצעק בקול רם מאוד באוזן שלה: 'מרים! תתעורר!'.",
+                        next: 2, scoreDelta: 0, trustDelta: -15, safetyDelta: -5,
+                        feedback: "טעות. צעקות מוגזמות עלולות להבהיל ולהגביר בלבול ואי שקט."
+                    }
+                ]
+            },
+            {
+                prompt: "מרים פוקחת עיניים באיטיות רבה, מביטה בך במבט בוהה ומעורפל. היא לוחשת: 'איפה... אבא? הביתה...'. עלייך להתחיל אומדן CAM. מהו הצעד הראשון שתברר/י מול אנה הבת?",
+                options: [
+                    {
+                        text: "אנה, האם השינוי במצבה של אמא התפתח בפתאומיות ביומיים האחרונים (Acute onset)? והאם מצב הבלבול והערנות שלה נוטה להשתנות לאורך היום (Fluctuating course)?",
+                        next: 3, scoreDelta: 20, trustDelta: 15, safetyDelta: 15,
+                        feedback: "מצוין! בירור קריטריון 1 של ה-CAM (התחלה חריפה ומהלך תנודתי). אנה עונה: 'כן! שלשום היא עוד תפקדה והיום פתאום היא לא מזהה אותנו. בבוקר היא הייתה קצת יותר עירנית ועכשיו היא סמרטוט'."
+                    },
+                    {
+                        text: "אנה, מתי אמא נכשלה במבחן המיני-מנטל (MMSE) האחרון שלה?",
+                        next: 3, scoreDelta: 5, trustDelta: 5, safetyDelta: -5,
+                        feedback: "אומדן דמנציה כרונית אינו הכלי הממוקד לזיהוי שינוי חריף נוכחי (דליריום)."
+                    }
+                ]
+            },
+            {
+                prompt: "קריטריון 1 של ה-CAM חיובי. כעת עלייך לבדוק את קריטריון 2: חוסר קשב וריכוז (Inattention). כיצד תבחן/י זאת אצל מרים בצורה מותאמת?",
+                options: [
+                    {
+                        text: "אבקש ממרים לחזור אחרי על השמות של חודשי השנה מהסוף להתחלה (דצמבר, נובמבר...) או לספור איתי מ-20 לאחור, ואבחן האם היא מסוגלת לשמור על מיקוד.",
+                        next: 4, scoreDelta: 20, trustDelta: 10, safetyDelta: 15,
+                        feedback: "מושלם! מבחן ספירת חודשים לאחור או Counting backward הוא מבחן קשב מומלץ ומבוסס ראיות להערכת Inattention בקשישים מבולבלים."
+                    },
+                    {
+                        text: "אשאל אותה שאלות היסטוריות מורכבות, למשל מי היה ראש הממשלה הראשון של ישראל.",
+                        next: 4, scoreDelta: 5, trustDelta: -5, safetyDelta: 0,
+                        feedback: "זהו מבחן זיכרון לטווח ארוך, ולא מבחן קשב וריכוז ממוקד דליריום."
+                    }
+                ]
+            },
+            {
+                prompt: "מרים מתחילה לספור אך מאבדת את הריכוז במהירות, בוהה בתקרה ומפסיקה לדבר. קריטריון 2 (חוסר קשב) חיובי מובהק. מה לגבי קריטריון 3 ו-4 (חשיבה לא מאורגנת ורמת הכרה)?",
+                options: [
+                    {
+                        text: "אאמוד את חשיבתה הלא מאורגנת (שיח לא רלוונטי) ואת רמת ההכרה שלה (לתרגית/ישנונית) - המעידה על דליריום היפואקטיבי.",
+                        next: 5, scoreDelta: 15, trustDelta: 10, safetyDelta: 10,
+                        feedback: "נכון מאוד. כלל קריטריוני ה-CAM חיוביים. האבחנה חיובית עבור דליריום היפואקטיבי חריף."
+                    }
+                ]
+            }
+        ];
+
+        function startGame() {
+            playSound('click');
+            document.getElementById('welcome-screen').classList.add('hidden');
+            document.getElementById('simulation-board').classList.remove('hidden');
+            
+            // Start the timer
+            timeRemaining = 15 * 60;
+            if (gameTimerInterval) clearInterval(gameTimerInterval);
+            gameTimerInterval = setInterval(updateTimer, 1000);
+            
+            loadStage1Dialogue(0);
+        }
+
+        function updateTimer() {
+            if (timeRemaining <= 0) {
+                clearInterval(gameTimerInterval);
+                timeRemaining = 0;
+                document.getElementById('timer-display').innerText = "00:00";
+                
+                showCustomModal(
+                    "תם הזמן!", 
+                    "הזמן המוקצב לתחנה הסתיים! נעבור ישירות למסך התחקיר הקליני.", 
+                    "fa-hourglass-end text-rose-600", 
+                    () => { goToQuiz(); }
+                );
+                return;
+            }
+            timeRemaining--;
+            const mins = Math.floor(timeRemaining / 60);
+            const secs = timeRemaining % 60;
+            document.getElementById('timer-display').innerText = 
+                `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+        }
+
+        function updateStats(scoreDelta, trustDelta, safetyDelta) {
+            score = Math.max(0, score + scoreDelta);
+            trust = Math.min(100, Math.max(0, trust + trustDelta));
+            safety = Math.min(100, Math.max(0, safety + safetyDelta));
+            
+            document.getElementById('score-display').innerText = score;
+            document.getElementById('trust-percent').innerText = `${trust}%`;
+            document.getElementById('trust-bar').style.width = `${trust}%`;
+            document.getElementById('safety-percent').innerText = `${safety}%`;
+            document.getElementById('safety-bar').style.width = `${safety}%`;
+
+            // Adjust trust bar colors
+            if (trust < 30) {
+                document.getElementById('trust-bar').className = "bg-rose-500 h-full rounded-full transition-all duration-500";
+            } else if (trust < 70) {
+                document.getElementById('trust-bar').className = "bg-amber-500 h-full rounded-full transition-all duration-500";
+            } else {
+                document.getElementById('trust-bar').className = "bg-purple-500 h-full rounded-full transition-all duration-500";
+            }
+
+            // Adjust safety bar colors
+            if (safety < 40) {
+                document.getElementById('safety-bar').className = "bg-rose-500 h-full rounded-full transition-all duration-500";
+            } else if (safety < 75) {
+                document.getElementById('safety-bar').className = "bg-amber-500 h-full rounded-full transition-all duration-500";
+            } else {
+                document.getElementById('safety-bar').className = "bg-teal-500 h-full rounded-full transition-all duration-500";
+            }
+        }
+
+        function loadStage1Dialogue(index) {
+            currentDialogueIndex = index;
+            if (index >= stage1Dialogues.length) {
+                // Completed Stage 1, move to Stage 2: Practical Room management
+                transitionToStage2();
+                return;
+            }
+
+            const current = stage1Dialogues[index];
+            const consoleArea = document.getElementById('action-console');
+            consoleArea.innerHTML = '';
+
+            document.getElementById('action-title').innerText = "אומדן קוגניטיבי ממוקד - CAM";
+
+            current.options.forEach((opt, idx) => {
+                const btn = document.createElement('button');
+                btn.className = "w-full text-right bg-white hover:bg-purple-50 hover:text-purple-900 border border-slate-200 hover:border-purple-300 p-3.5 rounded-xl text-xs font-semibold transition-all shadow-sm flex items-center gap-3";
+                
+                let iconClass = "fa-comment-medical text-purple-600";
+                if (idx === 1) iconClass = "fa-user-nurse text-teal-600";
+                if (idx === 2) iconClass = "fa-user-clock text-slate-500";
+
+                btn.innerHTML = `<i class="fas ${iconClass} text-base shrink-0"></i> <span class="flex-grow">${opt.text}</span>`;
+                btn.onclick = () => selectDialogueOption(opt);
+                consoleArea.appendChild(btn);
+            });
+        }
+
+        function selectDialogueOption(option) {
+            playSound('click');
+            
+            const stream = document.getElementById('dialogue-stream');
+            
+            // Nurse text bubble
+            const nurseDiv = document.createElement('div');
+            nurseDiv.className = "flex items-start gap-3 flex-row-reverse text-left";
+            nurseDiv.innerHTML = `
+                <div class="bg-purple-700 text-white text-xs font-bold rounded-lg px-2 py-1 select-none">אח/ות</div>
+                <div class="bg-purple-50 text-slate-800 text-sm rounded-2xl rounded-tr-none px-4 py-2.5 shadow-sm max-w-[85%]">${option.text}</div>
+            `;
+            stream.appendChild(nurseDiv);
+
+            // Box visual feedback
+            document.getElementById('vis-feedback').innerText = option.feedback;
+
+            // Apply stats
+            updateStats(option.scoreDelta, option.trustDelta, option.safetyDelta);
+            
+            if (option.scoreDelta > 10) {
+                playSound('correct');
+            } else if (option.safetyDelta < 0 || option.trustDelta < 0) {
+                playSound('wrong');
+            }
+
+            stream.scrollTop = stream.scrollHeight;
+
+            setTimeout(() => {
+                let replyText = "";
+                let sender = "אנה (הבת)";
+                if (currentDialogueIndex === 0) {
+                    replyText = "אני מבינה... בבקשה תבדקי אותה. היא באמת לא נראית לי עצמה, זה כל כך מלחיץ אותי.";
+                } else if (currentDialogueIndex === 1) {
+                    sender = "מרים לוי";
+                    replyText = "(פוקחת עיניים חלקיות, מביטה סביב בבלבול) 'איפה... מי אתה?... אמא כבר באה?...'";
+                } else if (currentDialogueIndex === 2) {
+                    replyText = "כן, בטח! ביומיים האחרונים זה ממש התחיל בפתאומיות. בבוקר היא הייתה קצת עירנית וניסתה לקום, ועכשיו היא פשוט שוכבת ישנונית ולא מגיבה.";
+                } else if (currentDialogueIndex === 3) {
+                    sender = "מרים לוי";
+                    replyText = "(מנסה לספור) 'עשרים... תשע עשרה... אה... איפה המשקפיים שלי? שחור לי...' (מפסיקה לספור ומאבדת עניין).";
+                } else if (currentDialogueIndex === 4) {
+                    replyText = "אוי, נכון! היא באמת לא איתנו בכלל. היא מעולם לא הייתה ישנונית ואדישה ככה. מה נוכל לעשות כדי לעזור לה, אחות?";
+                }
+
+                const patientDiv = document.createElement('div');
+                patientDiv.className = "flex items-start gap-3 text-right";
+                patientDiv.innerHTML = `
+                    <div class="bg-slate-700 text-white text-xs font-bold rounded-lg px-2 py-1 select-none">${sender}</div>
+                    <div class="bg-slate-100 text-slate-800 text-sm rounded-2xl rounded-tl-none px-4 py-2.5 shadow-sm max-w-[85%]">${replyText}</div>
+                `;
+                stream.appendChild(patientDiv);
+                stream.scrollTop = stream.scrollHeight;
+
+                setTimeout(() => {
+                    loadStage1Dialogue(currentDialogueIndex + 1);
+                }, 1000);
+
+            }, 1000);
+        }
+
+        function transitionToStage2() {
+            playSound('victory');
+            currentStage = 2;
+            
+            // Adjust step badges UI
+            document.getElementById('step-badge-1').className = "px-3 py-1 rounded-full text-xs font-bold bg-slate-200 text-slate-500";
+            document.getElementById('step-badge-2').className = "px-3 py-1 rounded-full text-xs font-bold bg-purple-700 text-white";
+
+            // Visual labels update
+            document.getElementById('action-title').innerText = "ניהול סביבתי וקליני - פרוטוקול HELP";
+            document.getElementById('vis-feedback').innerText = "זיהית דליריום היפואקטיבי בהצלחה! כעת, התבונן בחדר המטופלת המצויד ב-SVG מצד שמאל. לחץ על העצמים הבולטים המוקפים כדי לפתור את בעיות הסביבה והטיפול.";
+
+            // Log entry
+            const stream = document.getElementById('dialogue-stream');
+            const systemDiv = document.createElement('div');
+            systemDiv.className = "bg-purple-50 text-purple-900 border border-purple-100 text-xs rounded-xl p-3 text-center font-bold shadow-sm";
+            systemDiv.innerHTML = `<i class="fas fa-exclamation-circle animate-bounce"></i> חלק 2: ניהול סביבתי והערכת Beers. לחץ/י על הפריטים בחדר של מרים מצד שמאל.`;
+            stream.appendChild(systemDiv);
+            stream.scrollTop = stream.scrollHeight;
+
+            // Activate and highlight all hotspots in SVG
+            activateHotspots();
+            renderStage2Console();
+        }
+
+        function activateHotspots() {
+            const hotspots = ['window', 'orientation', 'sensory', 'meds', 'water', 'safety'];
+            hotspots.forEach(id => {
+                const el = document.getElementById(`hotspot-${id}`);
+                el.classList.remove('hidden');
+                el.classList.add('hotspot-glow', 'border-2');
+            });
+        }
+
+        function renderStage2Console() {
+            const consoleArea = document.getElementById('action-console');
+            consoleArea.innerHTML = `
+                <div class="bg-slate-50 border border-slate-200/60 p-4 rounded-xl text-xs space-y-1.5 text-slate-600 mb-2">
+                    <span class="block font-bold text-slate-700 flex items-center gap-1 mb-1 border-b border-slate-200/60 pb-1.5">
+                        <i class="fas fa-tasks text-purple-700"></i> פעולות לביצוע בחדר:
+                    </span>
+                    <div class="flex items-center gap-2">
+                        <span id="chk-window" class="w-4 h-4 rounded-full border border-slate-300 flex items-center justify-center text-[10px] text-emerald-600 bg-white"><i class="fas fa-check opacity-0"></i></span>
+                        <span>פתחי את החלון לאור יום (התאמת מחזור ערות-שינה).</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span id="chk-orientation" class="w-4 h-4 rounded-full border border-slate-300 flex items-center justify-center text-[10px] text-emerald-600 bg-white"><i class="fas fa-check opacity-0"></i></span>
+                        <span>כווני את מרים לשעון וללוח השנה.</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span id="chk-sensory" class="w-4 h-4 rounded-full border border-slate-300 flex items-center justify-center text-[10px] text-emerald-600 bg-white"><i class="fas fa-check opacity-0"></i></span>
+                        <span>עזרי לה להרכיב את משקפי הראייה שלה (מניעת חסך חושי).</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span id="chk-meds" class="w-4 h-4 rounded-full border border-slate-300 flex items-center justify-center text-[10px] text-emerald-600 bg-white"><i class="fas fa-check opacity-0"></i></span>
+                        <span>סרקי את כרטיס התרופות לבדיקת קריטריוני Beers.</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span id="chk-water" class="w-4 h-4 rounded-full border border-slate-300 flex items-center justify-center text-[10px] text-emerald-600 bg-white"><i class="fas fa-check opacity-0"></i></span>
+                        <span>עודדי שתיית נוזלים ומניעת התייבשות (איתור UTI אטיפי).</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span id="chk-safety" class="w-4 h-4 rounded-full border border-slate-300 flex items-center justify-center text-[10px] text-emerald-600 bg-white"><i class="fas fa-check opacity-0"></i></span>
+                        <span>אבטחי את מעקה המיטה למניעת נפילה ללא קשירה.</span>
+                    </div>
+                </div>
+                <button onclick="goToStage3Check()" class="w-full text-center bg-purple-700 hover:bg-purple-800 text-white font-bold p-3.5 rounded-xl shadow text-sm transition-all flex items-center justify-center gap-2">
+                    המשך לשלב הבא (הדרכת משפחה) <i class="fas fa-chevron-left mr-1"></i>
+                </button>
+            `;
+        }
+
+        function markChecked(id) {
+            const chk = document.getElementById(`chk-${id}`);
+            if (chk) {
+                chk.innerHTML = '<i class="fas fa-check"></i>';
+                chk.classList.add('bg-emerald-50', 'border-emerald-500');
+            }
+        }
+
+        function clickHotspot(type) {
+            if (currentStage !== 2) return;
+            playSound('click');
+
+            const stream = document.getElementById('dialogue-stream');
+            const logAction = (text, type = 'success') => {
+                const div = document.createElement('div');
+                div.className = `p-2.5 rounded-xl text-xs font-bold text-center border ${
+                    type === 'success' ? 'bg-emerald-50 text-emerald-900 border-emerald-100 shadow-sm' : 
+                    type === 'warn' ? 'bg-rose-50 text-rose-900 border-rose-100 shadow-sm' : 'bg-slate-100 text-slate-800 border-slate-200'
+                }`;
+                div.innerHTML = text;
+                stream.appendChild(div);
+                stream.scrollTop = stream.scrollHeight;
+            };
+
+            if (type === 'window') {
+                if (activeHotspots.window) return;
+                activeHotspots.window = true;
+                document.getElementById('svg-blinds').setAttribute('height', '0'); // raise blinds visually
+                logAction("✓ פתחת את התריסים. אור יום שוטף את החדר למניעת בלבול קוגניטיבי ושיפור המקצב הצירקדי.", 'success');
+                updateStats(10, 10, 10);
+                playSound('correct');
+                markChecked('window');
+                checkHotspotCompletion('window');
+            }
+
+            else if (type === 'orientation') {
+                if (activeHotspots.orientation) return;
+                activeHotspots.orientation = true;
+                logAction("✓ ביצעת אוריינטציה אקטיבית. כיוונת את מרים לשעון הקיר וללוח השנה כדי לסייע לה להבין את הזמן והמקום.", 'success');
+                updateStats(10, 15, 5);
+                playSound('correct');
+                markChecked('orientation');
+                checkHotspotCompletion('orientation');
+            }
+
+            else if (type === 'sensory') {
+                if (activeHotspots.sensory) return;
+                activeHotspots.sensory = true;
+                document.getElementById('svg-glasses').setAttribute('fill', '#93c5fd'); // visually highlighted
+                logAction("✓ עזרת למרים להרכיב את משקפי הראייה שלה. הפחתת חסך חושי (Sensory deprivation) היא גורם מפתח מוכח במניעת והפחתת דליריום.", 'success');
+                updateStats(15, 15, 10);
+                playSound('correct');
+                markChecked('sensory');
+                
+                setTimeout(() => {
+                    const patDiv = document.createElement('div');
+                    patDiv.className = "flex items-start gap-3 text-right";
+                    patDiv.innerHTML = `
+                        <div class="bg-slate-700 text-white text-xs font-bold rounded-lg px-2 py-1 select-none">מרים לוי</div>
+                        <div class="bg-slate-100 text-slate-800 text-sm rounded-2xl rounded-tl-none px-4 py-2.5 shadow-sm max-w-[85%]">
+                            'אוי... עכשיו אני רואה אותך הרבה יותר טוב... הכל היה כזה מטושטש ומפחיד...'
+                        </div>
+                    `;
+                    stream.appendChild(patDiv);
+                    stream.scrollTop = stream.scrollHeight;
+                }, 800);
+                checkHotspotCompletion('sensory');
+            }
+
+            else if (type === 'meds') {
+                if (activeHotspots.meds) return;
+                activeHotspots.meds = true;
+                logAction("🔍 סרקת את כרטיס התרופות. זיהית כי מרים קיבלה Haloperidol (הלידול) 1 מ\"ג בלילה בשל 'אי שקט'.", 'success');
+                markChecked('meds');
+                
+                setTimeout(() => {
+                    const alertDiv = document.createElement('div');
+                    alertDiv.className = "p-3.5 rounded-xl text-xs bg-rose-50 text-rose-900 border border-rose-150 space-y-1.5 text-right shadow-sm";
+                    alertDiv.innerHTML = `
+                        <span class="block font-bold text-rose-800"><i class="fas fa-exclamation-triangle"></i> הפרת קריטריוני Beers בגריאטריה!</span>
+                        <span>תרופות אנטי-פסיכוטיות (כמו הלידול) או בנזודיאזפינים מגבירות משמעותית את משך וחומרת הדליריום ומכפילות סיכון לנפילות ותמותה בחולי דמנציה. יש לפנות מייד לרופא להפסקת התרופה!</span>
+                    `;
+                    stream.appendChild(alertDiv);
+                    stream.scrollTop = stream.scrollHeight;
+                    updateStats(20, 0, 20);
+                    playSound('correct');
+                }, 800);
+                checkHotspotCompletion('meds');
+            }
+
+            else if (type === 'water') {
+                if (activeHotspots.water) return;
+                activeHotspots.water = true;
+                logAction("✓ עודדת הידרציה. הגשת למרים כוס מים קטנה וסייעת לה לשתות. מניעת התייבשות מסייעת בפינוי מטבולי ומפחיתה עומס קוגניטיבי.", 'success');
+                markChecked('water');
+                
+                // Inspecting urine
+                setTimeout(() => {
+                    const urineDiv = document.createElement('div');
+                    urineDiv.className = "p-3 rounded-xl text-xs bg-amber-50 text-amber-900 border border-amber-100 text-right shadow-sm";
+                    urineDiv.innerHTML = `
+                        <span class="block font-bold"><i class="fas fa-vial"></i> אומדן שתן וזיהוי UTI אטיפי:</span>
+                        <span>מבט בבקבוק השתן מראה שתן כהה ומרוכז מאוד עם ריח חריף. בשילוב עם החום הסוב-פברילי (37.9°C), עולה חשד מובהק ל-UTI אטיפי שהיווה את הגורם המזרז (Precipitating factor) לדליריום.</span>
+                    `;
+                    stream.appendChild(urineDiv);
+                    stream.scrollTop = stream.scrollHeight;
+                    updateStats(15, 10, 15);
+                    document.getElementById('vitals-card').classList.remove('hidden'); // reveal vitals
+                    playSound('correct');
+                }, 1000);
+                checkHotspotCompletion('water');
+            }
+
+            else if (type === 'safety') {
+                if (activeHotspots.safety) return;
+                activeHotspots.safety = true;
+                logAction("✓ אבטחת את המעקה. הרמת מעקה עליון בלבד בצורה בטיחותית, ללא שימוש בקשירות פיזיות או כימיות (המחמירות דליריום בצורה דרסטית).", 'success');
+                updateStats(10, 5, 15);
+                playSound('correct');
+                markChecked('safety');
+                checkHotspotCompletion('safety');
+            }
+        }
+
+        function checkHotspotCompletion(id) {
+            // Remove glow effect from clicked hotspot
+            const el = document.getElementById(`hotspot-${id}`);
+            el.classList.remove('hotspot-glow', 'border-teal-500');
+            el.style.backgroundColor = "rgba(13, 148, 136, 0.1)";
+            
+            // Check if all hotspots are resolved
+            const allCleared = Object.values(activeHotspots).every(val => val === true);
+            if (allCleared) {
+                document.getElementById('vis-feedback').innerText = "ביצעת את כלל ההתערבויות הסביבתיות בהצלחה! כעת לחצי על כפתור השלב הבא למעבר להדרכת הבת.";
+            }
+        }
+
+        function goToStage3Check() {
+            const allCleared = Object.values(activeHotspots).every(val => val === true);
+            if (!allCleared) {
+                showCustomModal(
+                    "התערבויות חסרות",
+                    "לא השלמת את כלל ההתערבויות הסביבתיות (חלון, משקפיים, תרופות Beers וכו'). מומלץ להשלים אותן עבור הניקוד המרבי והבטחת איכות הטיפול. האם להמשיך בכל זאת?",
+                    "fa-exclamation-triangle text-amber-500",
+                    () => { transitionToStage3(); },
+                    true
+                );
+            } else {
+                transitionToStage3();
+            }
+        }
+
+        // Dialogue Nodes for Stage 3: Family Counseling & Education
+        const counselingNodes = [
+            {
+                prompt: "אנה (הבת) המודאגת שואלת בבכי: 'אחותי אמרה לי שהאלצהיימר של אמא פשוט הידרדר סופית למצב סיעודי קשה והיא תישאר סמרטוט כזה לתמיד. האם זה נכון? מה זה המצב הזה?'",
+                options: [
+                    {
+                        text: "ייתכן מאוד שזה המצב. דמנציה נוטה להידרדר בפתאומיות בגיל הזה, ועלינו להשלים עם המציאות החדשה.",
+                        next: 1, scoreDelta: 0, trustDelta: -25, safetyDelta: -10,
+                        feedback: "הנחיה שגויה מיסודה ומטעה! דליריום הוא מצב הפיך וחולף לחלוטין ברגע שמטפלים בגורם המזרז (ה-UTI והפסקת ההלידול)."
+                    },
+                    {
+                        text: "אנה, הבלבול החריף הזה אינו החמרה רגילה של הדמנציה, אלא תסמונת הנקראת דליריום (בלבול חריף). זהו מצב זמני והפיך הנגרם ממחלה גופנית - כנראה זיהום בשתן ותגובה קשה להלידול שקיבלה. ברגע שנרפא את הזיהום ונפסיק את הטיפול המזיק, אמא צפויה לחזור לקו הבסיס המוכר שלה.",
+                        next: 1, scoreDelta: 20, trustDelta: 25, safetyDelta: 10,
+                        feedback: "מעולה! הפרדה קלינית מדויקת בין דליריום לדמנציה, הסבר אמפתי והרגעת המשפחה בצורה מבוססת ראיות."
+                    }
+                ]
+            },
+            {
+                prompt: "אנה שואלת: 'כיצד נוכל לעזור לה להתאושש מהר יותר כרגע כאן בחדר? ומה כדאי שנעשה?'",
+                options: [
+                    {
+                        text: "מומלץ להשאיר את הטלוויזיה דולקת על ווליום גבוה כל היום, ולמנוע ממנה להרכיב את המשקפיים כדי שתוכל לישון בשקט.",
+                        next: 2, scoreDelta: 5, trustDelta: -15, safetyDelta: -15,
+                        feedback: "טעות קשה. גירויים רועשים וחסך חושי מחמירים דליריום ומגבירים הזיות ופחד."
+                    },
+                    {
+                        text: "הנוכחות שלך לצדה היא קריטית, אנה. כדאי לדבר איתה בטון רגוע, להזכיר לה בעדינות היכן היא נמצאת, להקפיד שתשאר עם משקפי הראייה שלה, ולהביא חפצים מוכרים מהבית כמו תמונות משפחתיות שיקנו לה תחושת ביטחון.",
+                        next: 2, scoreDelta: 20, trustDelta: 20, safetyDelta: 10,
+                        feedback: "מצוין! הנחיות אלו מהוות את ליבת פרוטוקול HELP להפחתת בלבול וחרדה באמצעות מעורבות משפחתית תומכת."
+                    }
+                ]
+            }
+        ];
+
+        function transitionToStage3() {
+            currentStage = 3;
+            // Hide hotspots overlay
+            const hotspots = ['window', 'orientation', 'sensory', 'meds', 'water', 'safety'];
+            hotspots.forEach(id => {
+                document.getElementById(`hotspot-${id}`).classList.add('hidden');
+            });
+
+            // Adjust step badges UI
+            document.getElementById('step-badge-2').className = "px-3 py-1 rounded-full text-xs font-bold bg-slate-200 text-slate-500";
+            document.getElementById('step-badge-3').className = "px-3 py-1 rounded-full text-xs font-bold bg-purple-700 text-white";
+
+            document.getElementById('action-title').innerText = "הדרכת המשפחה (אנה הבת)";
+            document.getElementById('vis-feedback').innerText = "הסבר לאנה את המשמעות של דליריום והענק לה כלים לסייע למרים.";
+
+            loadStage3Counseling(0);
+        }
+
+        function loadStage3Counseling(index) {
+            currentDialogueIndex = index;
+            if (index >= counselingNodes.length) {
+                // Done stage 3, move to Stage 4: Quiz
+                goToQuiz();
+                return;
+            }
+
+            const current = counselingNodes[index];
+            const consoleArea = document.getElementById('action-console');
+            consoleArea.innerHTML = '';
+
+            current.options.forEach((opt) => {
+                const btn = document.createElement('button');
+                btn.className = "w-full text-right bg-white hover:bg-purple-50 hover:text-purple-900 border border-slate-200 hover:border-purple-300 p-3.5 rounded-xl text-xs font-semibold transition-all shadow-sm flex items-center gap-3";
+                btn.innerHTML = `<i class="fas fa-chalkboard-teacher text-purple-700 shrink-0"></i> <span class="flex-grow">${opt.text}</span>`;
+                btn.onclick = () => selectCounselingOption(opt);
+                consoleArea.appendChild(btn);
+            });
+        }
+
+        function selectCounselingOption(option) {
+            playSound('click');
+            const stream = document.getElementById('dialogue-stream');
+            
+            const nurseDiv = document.createElement('div');
+            nurseDiv.className = "flex items-start gap-3 flex-row-reverse text-left";
+            nurseDiv.innerHTML = `
+                <div class="bg-purple-700 text-white text-xs font-bold rounded-lg px-2 py-1 select-none">אח/ות</div>
+                <div class="bg-purple-50 text-slate-800 text-sm rounded-2xl rounded-tr-none px-4 py-2.5 shadow-sm max-w-[85%]">${option.text}</div>
+            `;
+            stream.appendChild(nurseDiv);
+
+            document.getElementById('vis-feedback').innerText = option.feedback;
+            updateStats(option.scoreDelta, option.trustDelta, option.safetyDelta);
+
+            if (option.scoreDelta > 10) {
+                playSound('correct');
+            } else {
+                playSound('wrong');
+            }
+
+            stream.scrollTop = stream.scrollHeight;
+
+            setTimeout(() => {
+                let replyText = "";
+                if (currentDialogueIndex === 0) {
+                    replyText = "אלוהים אדירים, איזו הקלה לשמוע! באמת נתנו לה הלידול בלילה והיא נראתה עוד יותר גרוע בבוקר. אני כל כך שמחה שאת/ה מסביר/ה לי את זה קלינית.";
+                } else if (currentDialogueIndex === 1) {
+                    replyText = "נפלא. כבר מחר אביא את האלבום של הילדים והנכדים ונשב איתה ביחד. תודה רבה על האמפתיה והמקצועיות שלך!";
+                }
+
+                const patDiv = document.createElement('div');
+                patDiv.className = "flex items-start gap-3 text-right";
+                patDiv.innerHTML = `
+                    <div class="bg-slate-700 text-white text-xs font-bold rounded-lg px-2 py-1 select-none">אנה (הבת)</div>
+                    <div class="bg-slate-100 text-slate-800 text-sm rounded-2xl rounded-tl-none px-4 py-2.5 shadow-sm max-w-[85%]">${replyText}</div>
+                `;
+                stream.appendChild(patDiv);
+                stream.scrollTop = stream.scrollHeight;
+
+                setTimeout(() => {
+                    loadStage3Counseling(currentDialogueIndex + 1);
+                }, 1000);
+
+            }, 1000);
+        }
+
+        let currentQuizIndex = 0;
+        const quizQuestions = [
+            {
+                text: "שאלה 1: מהי התיאוריה הנוירוכימית/פתופיזיולוגית המרכזית המסבירה את התפתחות הדליריום בגיל המבוגר, וכיצד היא מתקשרת לשימוש בתרופות נוירולפטיות או אנטיכולינרגיות?",
+                choices: [
+                    { text: "דליריום נגרם מחוסר אבסולוטי של דופמין בלבד בקורטקס הנוירולוגי.", isCorrect: false },
+                    { text: "התיאוריה המרכזית מתבססת על מחסור כולינרגי (Cholinergic deficiency) ופעילות יתר דופמינרגית. תרופות בעלות השפעה אנטיכולינרגית חוסמות את קולטני האצטילכולין ובכך מדרדרות בצורה ישירה את המצב הקוגניטיבי ומשרות דליריום.", isCorrect: true },
+                    { text: "דליריום הוא תהליך נמקי מהיר שאינו קשור לחומרים מתווכים במוח.", isCorrect: false }
+                ],
+                explanation: "המערכת הכולינרגית אחראית על הקשב והריכוז. חסר באצטילכולין (מצב הנפוץ בזיהומים חריפים ומוחמר ע\"י תרופות אנטיכולינרגיות) בשילוב עודף דופמין הוא הבסיס המרכזי להתפתחות דליריום."
+            },
+            {
+                text: "שאלה 2: בהערכת מטופל עם חשד לדליריום, כיצד נבדיל בצורה מדויקת ומבוססת ראיות בין דליריום (Delirium) לבין דמנציה (Dementia)?",
+                choices: [
+                    { text: "דמנציה היא הפיכה ודליריום הוא כרוני ובלתי הפיך.", isCorrect: false },
+                    { text: "דליריום מאופיין בהתחלה חריפה (שעות/ימים), מהלך תנודתי לאורך היממה, ופגיעה מובהקת בקשב ובריכוז (Inattention). דמנציה לעומת זאת מתפתחת בצורה הדרגתית וזוחלת לאורך שנים, כאשר הקשב והערנות נשמרים תקינים בשלביה הראשונים.", isCorrect: true },
+                    { text: "לא ניתן להבדיל ביניהם קלינית מכיוון שהסימנים זהים לחלוטין.", isCorrect: false }
+                ],
+                explanation: "התחלה חריפה (Acute onset), מהלך תנודתי (Fluctuating) ובעיקר הפרעת קשב (Inattention) הם סימני ההיכר המובהקים של דליריום המבדילים אותו מדמנציה."
+            },
+            {
+                text: "שאלה 3: מהו פרוטוקול HELP (Hospital Elder Life Program) וכיצד הוא מיושם למניעת דליריום במחלקות האשפוז?",
+                choices: [
+                    { text: "זהו פרוטוקול למתן תרופות הרגעה מניעתיות לכלל המטופלים מעל גיל 80 בקבלתם למחלקה.", isCorrect: false },
+                    { text: "זהו מודל התערבות לא-תרופתי רב-תחומי מבוסס ראיות, המתמקד ב-6 יעדים: שימור קוגניטיבי (אוריינטציה), ניידות מוקדמת, שיפור השינה, שימור חושי (משקפיים ומכשירי שמיעה), מניעת התייבשות וטיפול מותאם בכאב.", isCorrect: true },
+                    { text: "זהו פרוטוקול לביצוע בדיקות סי טי (CT) מוח דחופות לכל מטופל מבולבל.", isCorrect: false }
+                ],
+                explanation: "פרוטוקול HELP הוכח מחקרית כמפחית את שיעורי הדליריום באשפוז בלמעלה מ-40% באמצעות מניעת גורמי סיכון לא-תרופתיים."
+            },
+            {
+                text: "שאלה 4: מדוע קשירות פיזיות (Physical restraints) מהוות התוויית נגד מוחלטת בניהול דליריום, ומהן ההשלכות הקליניות של שימוש בהן?",
+                choices: [
+                    { text: "קשירות פיזיות מגבירות חרדה, מעוררות אי שקט קיצוני המגביר סיכון לאגרסיביות, ומעלות משמעותית את השכיחות של פצעי לחץ, חנק, נפילות קשות ותמותה.", isCorrect: true },
+                    { text: "קשירות הן כלי מומלץ למניעת נפילות במצבי דליריום לפי הנחיות Beers.", isCorrect: false },
+                    { text: "הקשירות מועילות מכיוון שהן מכריחות את החולה לישון ומורידות את לחץ הדם הסיסטמי.", isCorrect: false }
+                ],
+                explanation: "קשירות פיזיות הן קטסטרופליות בגיל המבוגר. הן מחמירות דליריום משמעותית בשל כליאה, פחד ופגיעה קשה בניידות, ואינן מונעות נפילות (החולה מנסה לטפס מעל המעקה קשור)."
+            },
+            {
+                text: "שאלה 5: על פי קריטריוני Beers העדכניים, מהן קבוצות התרופות הנחשבות לבעלות פוטנציאל סיכון קיצוני להשראת דליריום בקשישים (Potentially Inappropriate Medications), ומדוע?",
+                choices: [
+                    { text: "אנטיביוטיקות ממשפחת הפניצילינים ותרופות לבלוטת התריס.", isCorrect: false },
+                    { text: "בנזודיאזפינים (כמו לורזפם/אסיוול), תרופות אנטי-פסיכוטיות (כמו הלידול/ריספרדל), אנטי-היסטמינים דור ראשון (בעלי אפקט אנטיכולינרגי חזק) ונוגדי דיכאון טריציקליים. תרופות אלו פוגעות ישירות בקולטנים מוחיים ומאיצות ירידה קוגניטיבית חריפה.", isCorrect: true },
+                    { text: "נוזלים תוך-ורידיים איזוטוניים ותוספי ויטמין D.", isCorrect: false }
+                ],
+                explanation: "בנזודיאזפינים, אנטי-פסיכוטיים וחוסמי אצטילכולין הם הגורמים התרופתיים (Precipitating factors) המרכזיים לדליריום בגיל המבוגר ויש להימנע מהם לחלוטין ככל הניתן."
+            }
+        ];
+
+        function goToQuiz() {
+            playSound('victory');
+            currentStage = 4;
+            clearInterval(gameTimerInterval); // stop timer on quiz section
+
+            document.getElementById('simulation-board').classList.add('hidden');
+            document.getElementById('quiz-board').classList.remove('hidden');
+
+            loadQuizQuestion(0);
+        }
+
+        function loadQuizQuestion(index) {
+            currentQuizIndex = index;
+            if (index >= quizQuestions.length) {
+                showGameOver();
+                return;
+            }
+
+            const current = quizQuestions[index];
+            const container = document.getElementById('quiz-question-container');
+            container.innerHTML = `
+                <div class="bg-purple-50 border border-purple-100 p-5 rounded-2xl shadow-sm">
+                    <span class="text-xs font-bold text-purple-700 block mb-1">שאלה ${index + 1} מתוך ${quizQuestions.length}</span>
+                    <h3 class="font-bold text-slate-800 text-sm leading-relaxed">${current.text}</h3>
+                </div>
+                <div class="space-y-3" id="choices-area"></div>
+                <div id="explanation-box" class="bg-slate-50 border border-slate-200 p-4 rounded-xl text-xs text-slate-600 hidden animate-in slide-in-from-top-4 duration-200"></div>
+            `;
+
+            const choicesArea = document.getElementById('choices-area');
+            current.choices.forEach((choice, idx) => {
+                const btn = document.createElement('button');
+                btn.className = "w-full text-right bg-white hover:bg-slate-50 border border-slate-200 p-4 rounded-xl text-xs font-semibold transition-all shadow-sm flex items-start gap-3";
+                btn.innerHTML = `<span class="bg-slate-100 text-slate-600 w-6 h-6 rounded-full flex items-center justify-center font-bold text-xs shrink-0 mt-0.5">${String.fromCharCode(65 + idx)}</span> <span class="flex-grow">${choice.text}</span>`;
+                btn.onclick = () => selectQuizChoice(choice, current.explanation, btn);
+                choicesArea.appendChild(btn);
+            });
+        }
+
+        function selectQuizChoice(choice, explanation, btnElement) {
+            const container = document.getElementById('choices-area');
+            const buttons = container.getElementsByTagName('button');
+            for (let btn of buttons) {
+                btn.disabled = true;
+            }
+
+            const expBox = document.getElementById('explanation-box');
+            expBox.innerHTML = `
+                <span class="block font-bold text-slate-700 mb-1">הסבר קליני מבוסס ראיות:</span>
+                <p class="leading-relaxed">${explanation}</p>
+                <div class="flex justify-end mt-4">
+                    <button onclick="loadQuizQuestion(${currentQuizIndex + 1})" class="bg-purple-700 hover:bg-purple-800 text-white font-bold px-5 py-2.5 rounded-xl text-xs shadow-md transition-all">
+                        המשך לשאלה הבאה <i class="fas fa-chevron-left mr-1"></i>
+                    </button>
+                </div>
+            `;
+            expBox.classList.remove('hidden');
+
+            if (choice.isCorrect) {
+                playSound('correct');
+                btnElement.className = "w-full text-right bg-emerald-50 border-2 border-emerald-500 text-emerald-900 p-4 rounded-xl text-xs font-semibold transition-all shadow-sm flex items-start gap-3";
+                updateStats(15, 0, 0);
+            } else {
+                playSound('wrong');
+                btnElement.className = "w-full text-right bg-rose-50 border-2 border-rose-500 text-rose-900 p-4 rounded-xl text-xs font-semibold transition-all shadow-sm flex items-start gap-3";
+                // highlight correct option
+                const correctIdx = quizQuestions[currentQuizIndex].choices.findIndex(c => c.isCorrect);
+                if (correctIdx !== -1) {
+                    buttons[correctIdx].className = "w-full text-right bg-emerald-50 border border-emerald-300 text-emerald-900 p-4 rounded-xl text-xs font-semibold transition-all shadow-sm flex items-start gap-3";
+                }
+            }
+        }
+
+        function showGameOver() {
+            playSound('victory');
+            document.getElementById('quiz-board').classList.add('hidden');
+            document.getElementById('gameover-screen').classList.remove('hidden');
+
+            document.getElementById('final-score').innerText = score;
+            document.getElementById('final-safety').innerText = `${safety}%`;
+            document.getElementById('final-trust').innerText = `${trust}%`;
+
+            // Evaluate student performance based on metrics
+            let feedback = "";
+            if (safety >= 90 && trust >= 80) {
+                feedback = "כל הכבוד! הפגנת ביצוע קליני מושלם ואבחון מדויק של דליריום היפואקטיבי באמצעות כלי ה-CAM. שילבת בצורה יוצאת מן הכלל את עקרונות פרוטוקול HELP הסביבתיים, זיהית את כשל קריטריוני Beers עם הטיפול בהלידול, והדרכת את אנה בצורה רגישה ומעצימה. את/ה מפגין/ה רמה מקצועית גבוהה ביותר התואמת מומחיות קלינית בגריאטריה!";
+            } else if (safety < 75) {
+                feedback = "סיימת את התחנה בהצלחה, אך ציון הבטיחות והאיכות הקלינית שלך נמוך מהנדרש. זכור כי דליריום היפואקטיבי שקט מהווה סכנת חיים שקטה - חוסר התייחסות לתרופות בעלות פוטנציאל נזק (כמו הלידול לפי קריטריוני Beers) או היעדר מניעת התייבשות עלולים לגרום לסיבוכים קשים. מומלץ לחזור על הסימולציה שוב.";
+            } else {
+                feedback = "השליטה שלך במיומנות האומדן והניהול המעשי מצוינת ובטוחה. יחד עם זאת, מומלץ להעמיק יותר במרכיב התקשורת והאמפתיה מול המטופלת והמשפחה המבוהלת. יצירת קשר בגובה העיניים והסבר מרגיע הם ליבת הטיפול הגריאטרי ההוליסטי.";
+            }
+
+            document.getElementById('eval-feedback').innerText = feedback;
+        }
+    </script>
+
+</body>
+</html>
